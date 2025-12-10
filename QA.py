@@ -24,8 +24,8 @@ logger = logging.getLogger(__name__)
 def print_banner():
     """打印程序横幅"""
     print("\n" + "="*70)
-    print("          私募管理人尽职调查智能填表系统")
-    print("                  (通义千问 Qwen 版)")
+    print("             资产管理智能问答系统")
+    print("               (通义千问 Qwen 版)")
     print("="*70)
 
 
@@ -114,7 +114,7 @@ def handle_database_rebuild() -> bool:
 def select_run_mode() -> str:
     """选择运行模式"""
     print("\n" + "="*30 + " 选择运行模式 " + "="*30)
-    print("1. 🤖 自动填写尽职调查表")
+    print("1. 🤖 自动填写文档")
     print("2. 💬 交互式问答")
     print("3. 🔄 两者都运行")
     print("4. 🚪 退出程序")
@@ -176,7 +176,7 @@ def main():
         
         # 执行选定的模式
         if mode in ["1", "3"]:
-            print(f"\n📝 开始自动填写尽职调查表...")
+            print(f"\n📝 开始自动填写文档...")
             print(f"   输入: {config.INPUT_DOC_PATH}")
             print(f"   输出: {config.OUTPUT_DOC_PATH}")
             

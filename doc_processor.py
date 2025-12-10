@@ -296,7 +296,7 @@ def generate_smart_question(field_name: str, context: str, section_title: str = 
     
     # 字段映射表
     field_mappings = {
-        '公司名称': '请提供目标私募管理公司的完整名称',
+        '公司名称': '请提供目标公司的完整名称',
         '法定代表人': '请提供该公司的法定代表人姓名',
         '统一社会信用代码': '请提供该公司的统一社会信用代码',
         '成立日期': '请提供该公司的成立日期',

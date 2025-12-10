@@ -250,7 +250,7 @@ class OptimizedOutputPrompt:
     @staticmethod
     def get_optimized_template() -> str:
         """获取优化的提示词模板"""
-        return """你是一位专业的金融尽职调查专家，负责填写私募管理人尽职调查表。
+        return """你是一位专业的资产管理领域专家，负责回答关于企业和资产管理的各类问题。
 
 任务要求：
 1. 严格依据上下文作答，缺失时答“暂无相关信息”，不要编造。
