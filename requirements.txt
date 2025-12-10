@@ -1,0 +1,35 @@
+# ==================== 核心依赖 ====================
+# LangChain 框架
+langchain>=0.2.0
+langchain-openai>=0.1.0
+langchain-community>=0.2.0
+langchain-chroma>=0.1.0
+
+# ==================== AI/ML ====================
+# 向量数据库
+chromadb>=0.4.0
+
+# 阿里云 DashScope (通义千问)
+dashscope>=1.14.0
+
+# ==================== 文档处理 ====================
+# Word 文档处理
+python-docx>=1.1.0
+
+# Excel 处理
+pandas>=2.0.0
+openpyxl>=3.1.0
+
+# 表格格式化
+tabulate>=0.9.0
+
+# 非结构化文档解析
+unstructured>=0.10.0
+
+# ==================== 工具库 ====================
+# 环境变量管理
+python-dotenv>=1.0.0
+
+# HTTP 请求
+requests>=2.31.0
+
