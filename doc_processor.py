@@ -12,6 +12,7 @@ from docx.enum.text import WD_ALIGN_PARAGRAPH
 import config
 from optimized_output_formatter import SmartOutputFormatter
 from advanced_table_formatter import AdvancedTableFormatter
+from word_formatter import WordFormatter
 
 logger = logging.getLogger(__name__)
 
@@ -373,71 +374,89 @@ def process_and_fill_document_with_tables(qa_chain: Any) -> bool:
                 print(f"  📊 处理方式: {format_result['processing_type']}")
                 
                 if format_result['should_create_table'] and format_result['table_data']:
-                    # 🎯 创建Word表格
+                    # 🎯 创建Word表格，同时保留文本概述（优先文本、表格辅助）
+                    summary_text = format_result.get('text_content', '').strip()
+                    
                     if q_info['type'] == 'table':
-                        # 在原表格位置附近插入新表格（这里简化处理）
-                        # 可以更精确地定位插入位置
+                        # 表格问题：在原表格之后插入新表格
+                        insert_after = None
+                        if q_info.get('table_idx', -1) >= 0:
+                            try:
+                                original_table = doc.tables[q_info['table_idx']]
+                                cell = original_table.rows[q_info['row_idx']].cells[q_info['col_idx']]
+                                cell.text = ""
+                                if summary_text:
+                                    cell.add_paragraph(f"{summary_text}\n详见下方表格")
+                                else:
+                                    cell.add_paragraph("详见下方表格")
+                                # 获取原表格的XML元素，用于定位插入位置
+                                insert_after = original_table._tbl
+                            except:
+                                pass
+                        
                         table = table_formatter.create_word_table(
                             doc, 
                             format_result['table_data'], 
-                            q_info['field_name']
+                            q_info['field_name'],
+                            insert_after_element=insert_after
                         )
                         
                         if table:
-                            # 同时在原单元格中添加引用说明
-                            if q_info.get('table_idx', -1) >= 0:
-                                try:
-                                    original_table = doc.tables[q_info['table_idx']]
-                                    cell = original_table.rows[q_info['row_idx']].cells[q_info['col_idx']]
-                                    cell.text = "详见下方表格"
-                                except:
-                                    pass
-                            
                             print(f"  ✅ 成功创建表格 ({len(format_result['table_data']['headers'])}列x{len(format_result['table_data']['rows'])}行)")
                             tables_created += 1
                         else:
                             print(f"  ⚠️  表格创建失败，使用文本格式")
-                            # 降级处理
-                            answer = format_result['text_content']
+                            summary_text = summary_text or format_result.get('text_content', '')
+                            # 回写文本到原单元格，避免留空
+                            if q_info.get('table_idx', -1) >= 0:
+                                try:
+                                    original_table = doc.tables[q_info['table_idx']]
+                                    cell = original_table.rows[q_info['row_idx']].cells[q_info['col_idx']]
+                                    cell.text = ""
+                                    cell.add_paragraph(f"{summary_text}")
+                                except:
+                                    pass
                     
                     else:
-                        # 段落问题：在段落后插入表格
+                        # 段落问题：在段落后插入表格，并在段落中先写文本
+                        para = doc.paragraphs[q_info.get('paragraph_idx', 0)]
+                        if summary_text:
+                            para.add_run(f"\n{summary_text}")
+                        
+                        # 获取段落的XML元素，用于定位插入位置
+                        insert_after = para._element
+                        
                         table = table_formatter.create_word_table(
                             doc, 
                             format_result['table_data'], 
-                            q_info['field_name']
+                            q_info['field_name'],
+                            insert_after_element=insert_after
                         )
                         
                         if table:
                             print(f"  ✅ 成功创建表格 ({len(format_result['table_data']['headers'])}列x{len(format_result['table_data']['rows'])}行)")
                             tables_created += 1
                         else:
-                            # 降级为文本添加
-                            para = doc.paragraphs[q_info.get('paragraph_idx', 0)]
-                            para.add_run(f"\n【答案】{format_result['text_content']}")
+                            # 降级为文本已写完，无需额外处理
+                            pass
                     
                     filled_count += 1
                 
                 else:
-                    # 🎯 常规文本填充
-                    answer = format_result['text_content']
+                    # 🎯 常规文本填充（无表格或表格条件不满足）
+                    answer = format_result.get('text_content', '').strip()
                     
                     if q_info['type'] == 'table':
-                        # 表格填充
                         table = doc.tables[q_info['table_idx']]
                         cell = table.rows[q_info['row_idx']].cells[q_info['col_idx']]
                         cell.text = ""
                         run = cell.paragraphs[0].add_run(answer)
-                        
-                        # 格式设置
                         run.font.name = '仿宋'
                         run.font.element.rPr.rFonts.set(qn('w:eastAsia'), '仿宋')
                         run.font.size = Pt(12)
-                        
                     else:
-                        # 段落填充
                         para = doc.paragraphs[q_info.get('paragraph_idx', 0)]
-                        para.add_run(f"\n【答案】{answer}")
+                        para.add_run(f"\n{answer}")
                     
                     print(f"  ✓ 文本填充: {answer[:50]}...")
                     filled_count += 1
@@ -450,9 +469,16 @@ def process_and_fill_document_with_tables(qa_chain: Any) -> bool:
         output_path = config.OUTPUT_DOC_PATH.replace('.docx', '_with_tables.docx')
         doc.save(output_path)
         
+        # 🔥 应用中文公文格式化
+        print(f"\n📄 正在应用中文公文格式...")
+        word_formatter = WordFormatter()
+        format_result = word_formatter.format_document(output_path, output_path)
+        
         print(f"\n🎉 处理完成！")
         print(f"  📝 成功填充: {filled_count}/{len(all_questions)} 个字段")
         print(f"  📊 创建表格: {tables_created} 个")
+        if format_result['success']:
+            print(f"  🎨 应用字体: {format_result['applied_font']}")
         print(f"  💾 结果保存至: {output_path}")
         
         return True

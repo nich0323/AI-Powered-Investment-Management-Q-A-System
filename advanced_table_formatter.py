@@ -145,25 +145,24 @@ class AdvancedTableFormatter:
             return None
     
     def create_word_table(self, doc: Document, table_data: Dict[str, Any], 
-                         field_name: str = "") -> Optional[Table]:
-        """在Word文档中创建表格"""
+                         field_name: str = "", insert_after_element=None) -> Optional[Table]:
+        """
+        在Word文档中创建表格
+        
+        Args:
+            doc: Word文档对象
+            table_data: 表格数据 {'headers': [...], 'rows': [[...], ...]}
+            field_name: 可选的表格标题
+            insert_after_element: 可选，在此元素后插入表格（段落或表格的_element）
+        """
         try:
-            # 添加表格标题（如果需要）
-            if field_name:
-                title_para = doc.add_paragraph()
-                title_run = title_para.add_run(f"【{field_name}】")
-                title_run.bold = True
-                title_run.font.size = Pt(12)
-                title_run.font.name = '仿宋'
-                title_run.font.element.rPr.rFonts.set(qn('w:eastAsia'), '仿宋')
-            
-            # 创建表格
             rows_count = len(table_data['rows']) + 1  # +1 for header
             cols_count = len(table_data['headers'])
             
             if rows_count == 1 or cols_count == 0:
                 return None
             
+            # 先创建表格（会添加到文档末尾）
             table = doc.add_table(rows=rows_count, cols=cols_count)
             table.style = 'Table Grid'
             table.alignment = WD_TABLE_ALIGNMENT.CENTER
@@ -201,12 +200,17 @@ class AdvancedTableFormatter:
                                     run.font.name = '仿宋'
                                     run.font.element.rPr.rFonts.set(qn('w:eastAsia'), '仿宋')
             
-            # 设置列宽（可选）
+            # 设置列宽
             for col in table.columns:
                 col.width = Inches(1.5)
             
-            # 添加空行
-            doc.add_paragraph()
+            # 🔥 如果指定了插入位置，把表格移动到该位置之后
+            if insert_after_element is not None:
+                # 从文档末尾移除表格元素
+                tbl_element = table._tbl
+                doc._body._body.remove(tbl_element)
+                # 插入到指定元素之后
+                insert_after_element.addnext(tbl_element)
             
             return table
             
@@ -214,6 +218,95 @@ class AdvancedTableFormatter:
             logger.error(f"创建Word表格失败: {e}")
             return None
     
+    def _extract_embedded_json(self, text: str) -> Tuple[str, Optional[str]]:
+        """
+        从混合文本中提取嵌入的JSON片段。
+        返回 (前置文本, JSON字符串) 或 (原文本, None)
+        """
+        # 尝试匹配 { ... } 结构（包含 columns/data 的表格JSON）
+        # 从后往前找最后一个 { 开始的JSON块
+        json_start = -1
+        brace_count = 0
+        in_string = False
+        escape_next = False
+        
+        # 先找可能的JSON起始位置（包含 "columns" 或 "table_name" 的 { ）
+        for match in re.finditer(r'\{[^{}]*"(?:columns|table_name|data)"', text):
+            potential_start = match.start()
+            # 从这个位置开始尝试解析完整JSON
+            for i in range(potential_start, len(text)):
+                char = text[i]
+                if escape_next:
+                    escape_next = False
+                    continue
+                if char == '\\':
+                    escape_next = True
+                    continue
+                if char == '"' and not escape_next:
+                    in_string = not in_string
+                    continue
+                if in_string:
+                    continue
+                if char == '{':
+                    if brace_count == 0:
+                        json_start = i
+                    brace_count += 1
+                elif char == '}':
+                    brace_count -= 1
+                    if brace_count == 0 and json_start >= 0:
+                        # 找到完整的JSON块
+                        json_str = text[json_start:i+1]
+                        try:
+                            json.loads(json_str)
+                            # 解析成功，提取前置文本
+                            prefix_text = text[:json_start].strip()
+                            return (prefix_text, json_str)
+                        except:
+                            # 解析失败，重置继续找
+                            json_start = -1
+                            brace_count = 0
+                            break
+        
+        # 也尝试匹配 [ { ... } ] 数组格式
+        for match in re.finditer(r'\[\s*\{', text):
+            potential_start = match.start()
+            bracket_count = 0
+            brace_count = 0
+            in_string = False
+            escape_next = False
+            
+            for i in range(potential_start, len(text)):
+                char = text[i]
+                if escape_next:
+                    escape_next = False
+                    continue
+                if char == '\\':
+                    escape_next = True
+                    continue
+                if char == '"' and not escape_next:
+                    in_string = not in_string
+                    continue
+                if in_string:
+                    continue
+                if char == '[':
+                    bracket_count += 1
+                elif char == ']':
+                    bracket_count -= 1
+                    if bracket_count == 0:
+                        json_str = text[potential_start:i+1]
+                        try:
+                            json.loads(json_str)
+                            prefix_text = text[:potential_start].strip()
+                            return (prefix_text, json_str)
+                        except:
+                            break
+                elif char == '{':
+                    brace_count += 1
+                elif char == '}':
+                    brace_count -= 1
+        
+        return (text, None)
+
     def format_json_response(self, json_str: str, field_name: str, context: str = "") -> Dict[str, Any]:
         """格式化JSON响应，返回处理方式和内容"""
         
@@ -224,26 +317,60 @@ class AdvancedTableFormatter:
             'processing_type': 'text'
         }
         
-        # 判断是否应该创建表格
-        should_table_by_field = self.should_create_table(json_str, field_name, context)
+        # 🔥 先检测是否是混合格式（文本 + 嵌入JSON）
+        prefix_text, embedded_json = self._extract_embedded_json(json_str)
+        
+        if embedded_json:
+            # 混合格式：文本 + JSON
+            # 尝试解析嵌入的JSON为表格
+            table_data = self.parse_table_data(embedded_json)
+            
+            if table_data and table_data['headers']:
+                result['should_create_table'] = True
+                result['table_data'] = table_data
+                result['processing_type'] = 'table_and_text'
+                
+                # 保留前置文本描述，不再包含JSON
+                if prefix_text:
+                    result['text_content'] = prefix_text
+                else:
+                    # 无前置文本时用表格摘要
+                    summary = self._table_to_text_summary(table_data)
+                    result['text_content'] = summary if summary else "详见下方表格"
+            else:
+                # JSON解析失败，保留原文但尝试清理JSON部分
+                result['text_content'] = prefix_text if prefix_text else json_str
+                result['processing_type'] = 'text_fallback'
+            
+            return result
+        
+        # 非混合格式：判断是否为纯JSON
         looks_like_json = self.is_structured_table_data(json_str)
 
-        if should_table_by_field and looks_like_json:
-            # 符合表格字段且内容看起来像JSON时，尝试解析
+        # 始终尝试生成可读文本（优先文本回答）
+        text_natural = self._json_to_natural_text(json_str)
+        result['text_content'] = text_natural
+        result['processing_type'] = 'text'
+
+        # 只要识别到结构化JSON就尝试建表
+        if looks_like_json:
             table_data = self.parse_table_data(json_str)
             
             if table_data and table_data['headers']:
                 result['should_create_table'] = True
                 result['table_data'] = table_data
-                result['processing_type'] = 'table'
-                result['text_content'] = f"已为'{field_name}'生成表格"
+                result['processing_type'] = 'table_and_text'
+                
+                # 生成更友好的文本摘要（避免直接输出JSON字符串）
+                summary = self._table_to_text_summary(table_data)
+                if summary:
+                    result['text_content'] = summary
             else:
-                # 解析失败，降级为文本
+                # 解析失败，降级文本摘要
                 result['text_content'] = self._json_to_text_fallback(json_str)
                 result['processing_type'] = 'text_fallback'
         else:
-            # 不满足JSON结构，则直接走自然语言文本分支，避免误报“解析失败”
-            result['text_content'] = self._json_to_natural_text(json_str)
+            # 非结构化JSON，保持自然文本
             result['processing_type'] = 'text'
         
         return result
@@ -287,6 +414,15 @@ class AdvancedTableFormatter:
             data = json.loads(cleaned_json)
             
             if isinstance(data, dict):
+                # 优先处理表格结构或键值对摘要，避免返回原始JSON
+                if 'columns' in data and ('data' in data or 'rows' in data):
+                    table_data = self.parse_table_data(json_str)
+                    if table_data:
+                        summary = self._table_to_text_summary(table_data)
+                        if summary:
+                            return summary
+                    return self._json_to_text_fallback(json_str)
+
                 if len(data) == 1:
                     key, value = next(iter(data.items()))
                     return str(value) if not isinstance(value, (dict, list)) else str(data)
@@ -298,6 +434,17 @@ class AdvancedTableFormatter:
                     return "，".join(items) + "。" if items else str(data)
             
             elif isinstance(data, list):
+                # 对象数组或表格-like，转摘要
+                if data and isinstance(data[0], dict):
+                    table_like = {
+                        'headers': list(data[0].keys()),
+                        'rows': [[str(item.get(k, '')) for k in data[0].keys()] for item in data]
+                    }
+                    summary = self._table_to_text_summary(table_like)
+                    if summary:
+                        return summary
+                    return self._json_to_text_fallback(json_str)
+
                 if len(data) == 1:
                     return str(data[0])
                 else:
@@ -307,6 +454,31 @@ class AdvancedTableFormatter:
             
         except:
             return json_str
+
+    def _table_to_text_summary(self, table_data: Dict[str, Any]) -> str:
+        """将解析后的表格数据生成简洁文本摘要"""
+        try:
+            headers = table_data.get('headers', [])
+            rows = table_data.get('rows', [])
+            
+            if not headers or not rows:
+                return ""
+            
+            lines = []
+            # 仅取前若干行做摘要，避免过长
+            max_lines = min(len(rows), 5)
+            for i in range(max_lines):
+                row = rows[i]
+                pairs = []
+                for h, v in zip(headers, row):
+                    if v:
+                        pairs.append(f"{h}：{v}")
+                if pairs:
+                    lines.append("，".join(pairs))
+            
+            return "；".join(lines)
+        except Exception:
+            return ""
 
 
 def test_advanced_formatter():

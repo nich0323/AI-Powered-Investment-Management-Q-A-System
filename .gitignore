@@ -1,8 +1,13 @@
-# Python
+# ==================== Python ====================
+# Byte-compiled / optimized / DLL files
 __pycache__/
 *.py[cod]
 *$py.class
+
+# C extensions
 *.so
+
+# Distribution / packaging
 .Python
 build/
 develop-eggs/
@@ -20,51 +25,96 @@ wheels/
 .installed.cfg
 *.egg
 
+# PyInstaller
+*.manifest
+*.spec
+
+# Installer logs
+pip-log.txt
+pip-delete-this-directory.txt
+
+# Unit test / coverage reports
+htmlcov/
+.tox/
+.nox/
+.coverage
+.coverage.*
+.cache
+nosetests.xml
+coverage.xml
+*.cover
+*.py,cover
+.hypothesis/
+.pytest_cache/
+pytest_cache/
+
+# Translations
+*.mo
+*.pot
+
+# ==================== 环境配置 ====================
 # 虚拟环境
 venv/
-env/
 ENV/
+env/
 .venv/
 
-# 向量数据库（可以重新生成）
-chroma_data/
-chroma_data_qwen/
-
-# 环境变量（包含敏感信息）
+# 环境变量文件（包含API密钥等敏感信息）
 .env
 .env.local
 .env.*.local
 
-# Word 文档（输入输出文件）
-*.docx
-!questions_input.docx
-
-# Excel 文件
-*.xlsx
-*.xls
-
-# IDE
+# ==================== IDE ====================
+# VS Code
 .vscode/
+*.code-workspace
+
+# PyCharm
 .idea/
-*.swp
-*.swo
-*.swn
-*~
+*.iml
+*.ipr
+*.iws
 
-# 系统文件
-.DS_Store
-Thumbs.db
-desktop.ini
+# Jupyter Notebook
+.ipynb_checkpoints/
 
-# 日志文件
-*.log
-logs/
+# ==================== 项目特定 ====================
+# 向量数据库（可重新生成）
+chroma_data_qwen/
+chroma_data/
+*.sqlite3
 
-# 备份文件
-backup/
+# 输出文件（生成的结果文档）
+answers_output*.docx
+*_with_tables.docx
 
 # 临时文件
 *.tmp
 *.temp
+*.bak
+*.swp
+*~
 
-.env
+# Word临时文件
+~$*.docx
+~$*.xlsx
+
+# ==================== 系统文件 ====================
+# macOS
+.DS_Store
+.AppleDouble
+.LSOverride
+._*
+
+# Windows
+Thumbs.db
+ehthumbs.db
+Desktop.ini
+
+# Linux
+*~
+
+# ==================== 日志 ====================
+*.log
+logs/
+
